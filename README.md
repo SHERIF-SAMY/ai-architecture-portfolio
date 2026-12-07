@@ -39,6 +39,6 @@ Start with `docs/01-framing.md`, then read the ADRs it links to.
 - [x] Session 2: AI system building blocks ([Mini Project 2: FBT flow view](docs/mini-project-2-fbt-flow.md))
 - [ ] Session 3: AI building blocks in motion
 - [x] Session 4: LLM & RAG architecture ([Mini Project 4: RAG refund assistant](docs/mini-project-4-rag-chatbot.md))
-- [ ] Session 5: Security, governance, evals
+- [x] Session 5: From one box to services + context engineering ([Mini Project 5: deployment view & multi-turn context](docs/mini-project-5-deployment-context.md))
 - [ ] Session 6: Enterprise case studies
 - [ ] Capstone
