@@ -84,6 +84,7 @@ Full records are in [`adr/`](../adr/). Each one lists the options we rejected an
 | [0007](../adr/0007-llm-gateway-model-aliases.md) | **LLM Gateway with model aliases**; Groq KSA on Day 1, Qwen fallback deferred | P1, P4 | UC2 |
 | [0008](../adr/0008-bidirectional-safeguards.md) | **Bidirectional safeguards** with a separate small guard model | P2 | UC2 |
 | [0009](../adr/0009-modular-monolith-day-one.md) | **Modular monolith on Day 1**, ingestion worker is the first split | P4 | UC2 |
+| [0010](../adr/0010-airflow-batch-ingestion.md) | **Airflow DAG drives ingestion in hourly batches**, not cron or event-driven | P4, NFR 3 | UC1, UC2 |
 
 ### A.6 ARB & PDPL compliance checklist
 
@@ -163,7 +164,7 @@ The cluster is split into **lanes by who waits**, because that decides how each 
 | Embedding Service | [2] CPU replicas | queue length, online lane first | two callers must use the same model ([ADR-0006](../adr/0006-pinned-embedding-model.md)) |
 | Ingestion Service | [0] → [4] workers | job queue length | bursty CPU (OCR, embedding), nobody waits; scales to zero |
 | LLM Gateway | in-process module | — | one place for aliases, timeouts, failover, token logs |
-| Airflow DAGs | existing Data Engineering Airflow | schedule | owned by Data Engineering (hash-on-write, FBT nightly, eval nightly) |
+| Airflow DAGs | existing Data Engineering Airflow | schedule | the orchestrator of the whole batch lane: `pii_hash_on_write`, `policy_ingest` [hourly], `fbt_nightly`, `eval_nightly` ([ADR-0010](../adr/0010-airflow-batch-ingestion.md)) |
 
 The **data band** sits between the lanes on purpose: batch jobs write to it, online services only read from it.
 
@@ -171,7 +172,7 @@ The **data band** sits between the lanes on purpose: batch jobs write to it, onl
 
 ![C3 dual path](../diagrams/c3-dual-path.png)
 
-- **Path A (offline)** turns slow, messy sources into fast reads. A1–A8 for policies, F1–F6 for "bought together".
+- **Path A (offline)** turns slow, messy sources into fast reads. A1–A8 for policies, F1–F6 for "bought together". **Airflow drives it** in batches: nobody waits on ingestion, so we batch instead of reacting to every file ([ADR-0010](../adr/0010-airflow-batch-ingestion.md)).
 - **Path B (online)** only reads, decides and answers. R1–R5 for checkout (a key lookup, no model), B1–B10 for chat.
 - **The shared contract** is three things: the Vector DB collection, the Feature Store keys and the pinned embedding model id. As long as those stay stable, we can change chunking, OCR or the nightly algorithm without touching Path B, and the other way round.
 - **Short-circuits save money:** at B4 small talk and order status leave the pipeline before any embedding or LLM call.
@@ -194,7 +195,132 @@ Every box on the diagrams must kill a named pain. Anything that does not have on
 
 ## Section C: Data, Context Engineering & Capacity Sizing
 
-*To do.*
+Business numbers we asked for (MP5) and use everywhere below: ~300 policy docs (≈ 20k chunks, a few hundred changed chunks a day), **~2,000 chats a day**, ~[4] turns per chat, peak ≈ **[30] turns/min (0.5/s)**, checkout peak **1,000 RPS**. Growth curve from the business: ×[2] by month 6.
+
+### C.1 Data: chunking, metadata sync, model pinning
+
+| Topic | Decision | Why |
+|---|---|---|
+| **Parsing** (A4) | 3 parsers by type: text parser for Word/digital PDF, Arabic OCR for scans (ask the policy team for the Word original first), crawler for help-center pages | Arabic OCR is the weakest step; avoiding it is cheaper than fixing it |
+| **Chunking** (A5) | heading-aware chunks `[~500 tokens, 10% overlap]`; FAQ pages = one chunk per Q&A row | a refund rule and its exception stay in the same chunk |
+| **Metadata per chunk** | `doc_id, version, section, lang, policy_type, effective_date, updated_at, sha256` | filter by language and policy type; cite title + version in the answer |
+| **Sync** (A6) | each `policy_ingest` run compares `sha256` per `doc_id`: changed → re-ingest that doc and delete the old version's chunks; removed → delete by `doc_id` | without it, the bot quotes last month's refund window |
+| **Embedding pinning** | one id `emb-v1` in config, read by A7 and B6; collection `policies_emb-v1`; upgrade = new collection + full re-index + golden set + alias switch ([ADR-0006](../adr/0006-pinned-embedding-model.md)) | mixed vectors fail silently |
+| **LLM pinning** | the LLM Gateway maps `answer-large → openai/gpt-oss-120b`, `guard-small → openai/gpt-oss-20b`; a vendor model update is tested on the golden set before the alias moves | a silent model update is a silent behaviour change |
+| **FBT data** (F1–F5) | 90 days of orders from the CDP (never the Operational DB); pairs with lift > 1 and ≥ [5] co-orders; items with < [20] orders → category best-sellers | co-purchase changes slowly, so nightly is fresh enough ([ADR-0004](../adr/0004-fbt-precomputed-top-k.md)) |
+
+### C.2 Multi-turn history: SQL storage and hybrid compaction
+
+History lives in plain PostgreSQL (Day 1: a `chat` schema in the Operational DB). Only masked text is stored.
+
+```sql
+CREATE TABLE chat.conversations (
+  conversation_id UUID PRIMARY KEY,
+  user_id_hash    TEXT NOT NULL,           -- hashed, never the raw id
+  summary         TEXT,                    -- running summary, ≤ [300] tokens
+  summary_upto    INT  DEFAULT 0,          -- last turn folded into the summary
+  slots           JSONB DEFAULT '{}',      -- order_id, product_category, purchase_date, issue_type
+  started_at      TIMESTAMPTZ, last_active_at TIMESTAMPTZ
+);
+CREATE TABLE chat.turns (
+  conversation_id UUID REFERENCES chat.conversations,
+  turn_no INT, role TEXT, text_masked TEXT, intent TEXT, tokens INT, trace_id TEXT,
+  created_at TIMESTAMPTZ, PRIMARY KEY (conversation_id, turn_no)
+);  -- turns deleted after [90] days (PDPL row 6)
+```
+
+**Hybrid compaction** (sliding window + summary + slots):
+
+1. Up to [6] turns: send them **verbatim**. Short chats lose meaning when summarised.
+2. Above [6]: older turns are folded into `summary` by `guard-small`, refreshed every [4] turns. The last [6] turns always stay verbatim.
+3. **Slots are kept apart from the prose.** A summary can drop "order 4471"; the `slots` JSON never does, and a newer value overwrites the old one.
+4. Only the **rewritten standalone query** is embedded, never the whole transcript (B5).
+
+**Prompt budget per answer call (hard cap ≤ [6k] tokens):** system rules 600 · summary ≤ 300 · last 6 turns ≤ 1,200 · slots ≤ 150 · 5 chunks × 500 = 2,500 · question ≤ 100 · answer ≤ [350] output. The cap keeps cost and KV-cache memory predictable (C.5).
+
+### C.3 Hop-by-hop P95 latency budget
+
+Each row is a P95 allocation, so the sum is conservative. Speeds for Groq are planning assumptions to confirm in the PoC.
+
+**UC2: policy question (target: first token ≤ [1.5 s], full answer ≤ 4 s)**
+
+| # | Hop (C3 step) | P95 ms | Note |
+|---|---|---|---|
+| 1 | Client → API Gateway → Backend Service (B1–B2) | 50 | auth, `conversation_id` |
+| 2 | Read summary, slots, last 6 turns (Chatbot DB) | 30 | one indexed query |
+| 3 | PII regex mask | 5 | before any model sees the text |
+| 4 | **Input Safeguard ‖ Query Rewriting** (B3 + B5, both `guard-small`) | 350 | run **in parallel**; the rewrite is thrown away if the guard blocks. Saves ≈ 300 ms vs running them one after the other |
+| 5 | Intent Gate decision (B4) | 5 | rules on the guard's JSON; **small talk / order status exit here** |
+| 6 | Query embedding (B6, CPU, online lane) | 60 | |
+| 7 | Qdrant top-20 (B7) | 40 | 20k vectors, HNSW |
+| 8 | Cross-encoder rerank 20 → 5 (B7, CPU) | 200 | timeout [300 ms] → skip rerank, use vector top-5 |
+| 9 | Build prompt | 10 | |
+| 10 | LLM first token (B8, `answer-large`, ≈ 5k-token prompt) | 500 | largest single hop |
+| 11 | Output Safeguard on the first sentence (B9) | 150 | the stream is released sentence by sentence after each check |
+| 12 | Network to client | 50 | |
+| | **Time to first token** | **1,450** | 50 ms headroom: measure hops 4, 8 and 10 first |
+| | **Full answer** | **≈ 2,500** | 350 tokens at ≈ [500] tokens/s on Groq + sentence checks → well under 4 s |
+
+- **Short-circuit:** small talk and order status stop after hop 5 (≈ 450 ms, or + [150 ms] for the Order API call), with no embedding or answer-model call.
+- **Degraded mode (Qwen fallback, when it exists):** ≈ [40] tokens/s per user (C.5), so 350 tokens ≈ 9 s. In failover we cap answers at [200] tokens and accept "full answer ≤ 8 s" with an alert. The degraded target is written down so nobody discovers it during an outage.
+
+**UC1: "Frequently bought together" (page target P95 ≤ 500 ms at 1,000 RPS)**, from [MP2](../docs/mini-project-2-fbt-flow.md):
+
+| Hop | Client → GW | GW → Backend | Cart load | Recommender (parallel, timeout 120) | Stock + price | Response | **Total** |
+|---|---|---|---|---|---|---|---|
+| P95 ms | 50 | 10 | 80 | 120 max (≈ 35 expected) | 20 | 50 | **≈ 250 < 500** |
+
+### C.4 Outage fallbacks
+
+The NFR ranking (A.3) decides each row: **safety beats availability**, so when a safety component is down we fail *closed*.
+
+| Component down | Detected by | What the customer gets | Still working |
+|---|---|---|---|
+| **Vector DB (Qdrant)** | `/readyz` probe [30 s] → Grafana alarm | fixed reply: "Policy answers are unavailable right now, here is a human agent" + handoff. No tokens spent on an apology | small talk, order status (Intent Gate runs before retrieval) |
+| **LLM provider (Groq)** | gateway probes, [3] failures | Day 1: same fixed reply + handoff. Later: alias switches to Qwen (degraded SLO, C.3) and back after [10] min healthy | small talk (fixed replies), order status (template, no LLM) |
+| **Guard model (`guard-small`)** | gateway timeout [500 ms] | **fail closed:** no LLM answer; fixed reply + handoff | order status via template |
+| **Reranker slow** | per-request timeout [300 ms] | answer from vector top-5 (flagged in the trace) | everything |
+| **Embedding Service** | health check | fixed reply + handoff for policy questions | small talk, order status |
+| **Chatbot DB** | write error | single-turn mode: answer without history, ask the customer to repeat details | policy answers |
+| **Order API** | timeout [1 s] | "I can't fetch your order right now" + handoff | policy answers |
+| **Recommendation Engine / Feature Store** | timeout [120 ms] | category best-sellers, or no widget. **Checkout is never blocked** | checkout |
+| **Airflow / ingestion** | failed DAG task → alarm | nothing visible: Path B serves the last good index; staleness alert after [6 h] | everything |
+
+### C.5 Capacity sizing (session 6 method, 6 steps)
+
+**Step 1, requirements.** 0.5 policy turns/s at peak (×2 by month 6). Per policy turn: `guard-small` ≈ 3,900 tokens in / 235 out (input guard, rewrite, output check, summary share), `answer-large` ≈ 4,000 in / 350 out. Concurrency by Little's law: 0.5 turns/s × 2.5 s ≈ 1.3 answers in flight; we plan for **[16]** to cover spikes and growth. Context cap [8k].
+
+**Day 1 needs no GPU at all.** Groq serves both models in-country, so steps 2–5 size the **deferred Qwen fallback** to know its price before we need it.
+
+**Step 2, model and precision.** Qwen2.5-14B (14.7B params). FP16 weights = 14.7 × 2 = **29.5 GB**; FP8 = 14.7 GB.
+
+**Step 3, memory per replica.** KV per token = 2 × 48 layers × 8 KV heads × 128 dims × 2 bytes = **192 KB** (FP16). At 8k context = 1.5 GB per user; × 16 users = **24 GB**.
+
+| Option | Weights | KV (16 × 8k) | +15% overhead | Total | Fits on |
+|---|---|---|---|---|---|
+| FP16 weights + FP16 KV | 29.5 | 24 | 8 | **61.5 GB** | 1× A100/H100 80 GB ✅ · L40S 48 GB ❌ |
+| FP16 weights + FP8 KV | 29.5 | 12 | 6.2 | **47.7 GB** | 1× H100 ✅ · L40S borderline ❌ |
+| FP8 weights + FP8 KV | 14.7 | 12 | 4 | **30.7 GB** | 1× L40S 48 GB ✅ (accuracy to test on the golden set) |
+
+**Step 4, throughput per replica.** Decode is bandwidth-bound: tokens/s per user ≤ bandwidth ÷ bytes read per step. With 16 users at an average 4k tokens, one step reads ≈ 29.5 GB weights + 12.6 GB KV ≈ 42 GB.
+H100 (3.35 TB/s): 3,350 ÷ 42 ≈ 80 steps/s → **≈ 40 tokens/s per user at a 50% planning factor, ≈ 640 tokens/s total**.
+A100 (2.0 TB/s): ≈ 24 tokens/s per user. L40S (FP8, 0.86 TB/s, ≈ 21 GB/step): ≈ 20 tokens/s per user.
+
+**Step 5, replicas and headroom.** Peak output demand = 0.5 turns/s × (350 + 235) ≈ **290 tokens/s** (≈ 590 at month 6). One H100 replica runs at ≈ 45% (≈ 90% at month 6, so a second one is needed then). No N+1 for the fallback itself: if Groq *and* Qwen are both down, the rule-based reply takes over.
+
+**Step 6, cost and validate.** Groq prices as of Dec 2026 (they rose on 1 Dec, which is exactly why cost is an alarm, not a guess): GPT-OSS 120B $0.33 in / $0.71 out per 1M tokens; GPT-OSS 20B $0.17 / $0.36.
+
+| Item | Calculation | Per month |
+|---|---|---|
+| Policy turn | 120B: 4,000 × 0.33 + 350 × 0.71 → $0.00157 · 20B: 3,900 × 0.17 + 235 × 0.36 → $0.00075 | **$0.0023 / turn** |
+| Chat (2.4 policy + 1.6 short turns at $0.0004) | 2.4 × 0.0023 + 1.6 × 0.0004 | **≈ $0.0062 / chat** (G4 target ≤ $0.01 ✅) |
+| LLM (Groq) | 60,000 chats × $0.0062 | **≈ $370** |
+| Online judge, 10% of policy turns | ≈ 14k calls × ≈ 5k tokens | ≈ [$45] |
+| CPU workloads | RAG [2→6] × 2 vCPU · Embedding [2] × 4 vCPU · Rec Engine [2] × 1 vCPU · Ingestion [0→4] × 4 vCPU (off-peak) | ≈ 20 vCPU steady |
+| Stores | Qdrant [2] × (2 vCPU, 4 GB): 20k × 1,024 dims × 4 B ≈ 82 MB of vectors · Redis [2] × 1 GB · chat data ≈ 1.5 GB per 90 days | small |
+| **Deferred:** Qwen fallback on 1× H100 kept warm | [$2.5]/h × 730 h | **≈ $1,800** |
+
+**What the numbers say:** at today's volume the warm fallback GPU would cost **≈ 5× the whole LLM bill**. Self-hosting only beats Groq on price above ≈ 300k chats/month, and by then one H100 is no longer enough. So the GPU is an **availability and compliance decision, not a cost one**, and it stays deferred until the trigger in B.5. If we add it, we keep it warm in production (a cold start means loading 30 GB of weights while customers wait). Estimates can be off by 2× or more: shortlist, benchmark tokens/s at 16 users, then buy or rent.
 
 ## Section D: Security, Evaluations & Feedback Loop
 

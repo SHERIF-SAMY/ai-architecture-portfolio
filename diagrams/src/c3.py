@@ -2,7 +2,7 @@ import sys; import os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file_
 d=D('C3 Dual-Path','c3',1980,1100)
 d.text(20,10,1900,30,'C3 · Dual-Path View: Path A offline (batch writes) vs Path B online (request reads)',20,True)
 d.text(20,42,1900,22,'Same names as C1 and C2. Steps are numbered in order. The middle band is the only thing the two paths share: if it stays consistent, each path can change on its own. Red dashed = failure path.',12,color='#555')
-d.zone(10,72,1960,330,'Path A · Offline (batch, nobody waits): turns raw data into something fast to read','#2e7d32','#f1f8f1',False)
+d.zone(10,72,1960,330,'Path A · Offline (batch, nobody waits) · driven by Airflow DAGs (policy_ingest [hourly], fbt_nightly 02:00): batches of changed files, a failed step is retried','#2e7d32','#f1f8f1',False)
 d.zone(10,412,1960,120,'Shared contract: written by Path A, read by Path B','#9673a6','#f7f2fa',False)
 d.zone(10,542,1960,540,'Path B · Online (the customer waits): only reads, decides and answers','#6c8ebf','#eef3fb',False)
 W,H=215,95
@@ -10,7 +10,7 @@ X=[20,265,510,755,1000,1245,1490,1735]
 A=[('Content Admin','uploads / edits a policy\n(Word, PDF, scan, web page)','actor'),
    ('Airflow: pii_hash_on_write','Data Engineering DAG\nhash/mask phone, ID, IBAN,\ncard before anything is stored','cfg'),
    ('Object Storage','raw (PII-hashed) + parsed text\ndoc_id, version, sha256','store'),
-   ('Ingestion Service: parse','digital → text; scans →\nArabic OCR; help pages → crawl','svc'),
+   ('Ingestion Service: parse','batch of changed doc_ids;\ndigital → text; scans → Arabic\nOCR; help pages → crawl','svc'),
    ('Chunking & Metadata','heading-aware [~500 tok, 10%]\nFAQ = 1 chunk per Q&A\ndoc_id, version, section, lang','svc'),
    ('Sync check','sha256 changed → re-ingest doc_id,\ndelete old version chunks;\nremoved → delete by doc_id','svc'),
    ('Embedding Service (batch lane)','emb-v1 · [0→4] CPU workers\nfull re-index off-peak','ai')]

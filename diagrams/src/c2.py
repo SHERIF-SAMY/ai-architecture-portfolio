@@ -17,7 +17,7 @@ adm=d.box(20,150,190,70,'Content Admin','uploads policies','actor')
 cust=d.box(20,540,190,70,'Customer','web / mobile app','actor')
 desk=d.box(20,950,190,80,'Support Desk','existing ticketing tool\n(human handoff)','svc')
 # batch
-air=d.box(260,140,260,135,'Airflow (Data Engineering)','DAG pii_hash_on_write (on upload)\nDAG fbt_nightly 02:00:\nco-purchase lift + confidence\nDAG eval_nightly: golden set','cfg')
+air=d.box(260,140,260,135,'Airflow (Data Engineering)','orchestrator for the batch lane\npii_hash_on_write (on upload)\npolicy_ingest [hourly]: changed docs\nfbt_nightly 02:00 (co-purchase)\neval_nightly (golden set)','cfg')
 ing=d.box(560,140,280,135,'Ingestion Service','queue + [0→4] CPU workers\nparse / Arabic OCR →\nChunking & Metadata\nsync check: sha256 per doc_id','svc')
 emb=d.box(880,140,260,135,'Embedding Service (shared)','ONE pinned model: emb-v1\n2 lanes: online (priority) + batch\n[2] CPU replicas\nused by Ingestion AND RAG','ai')
 cdc=d.box(1180,140,410,135,'CDC → Kafka → Flink','Debezium on Operational DB: order rows\n+ Event Collector (new): widget\nimpressions, clicks, add-to-cart\n→ clean events into the CDP','svc')
@@ -46,7 +46,8 @@ qwen=d.box(1660,720,280,130,'Private Cloud Cluster','Qwen2.5-14B on vLLM\n1× 80
 # batch edges
 d.edge(adm,air,'upload',exit=(1,0.5),entry=(0,0.3))
 d.edge(air,obj,'hashed on write',kind='batch',exit=(0.4,1),entry=(0.52,0))
-d.edge(obj,ing,'new / changed doc_id',kind='batch',exit=(0.9,0),entry=(0.15,1),pts=[(440,312),(602,312)])
+d.edge(obj,ing,'read batch',kind='batch',exit=(0.9,0),entry=(0.15,1),pts=[(440,312),(602,312)])
+d.edge(air,ing,'run',kind='batch',exit=(1,0.5),entry=(0,0.5))
 d.edge(ing,emb,'batch lane',kind='batch',exit=(1,0.5),entry=(0,0.5))
 d.edge(ing,vdb,'upsert chunks',kind='batch',exit=(0.55,1),entry=(0.75,0),pts=[(714,318),(630,318)])
 d.edge(odb,cdc,'Debezium',kind='batch',exit=(0.5,0),entry=(0.84,1))
