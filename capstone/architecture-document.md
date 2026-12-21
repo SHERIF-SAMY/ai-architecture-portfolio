@@ -431,4 +431,116 @@ How we build it: 50 real support questions (masked) from the support team, plus 
 
 ## Section E: Agentic-Ready Extension Hooks
 
-*To do.*
+Round 2 adds agents that plan and call tools, for example a **Refund Request Agent** (collects the details and drafts a refund request) and the **Campaign Agent** from MP1. Day 1 builds no agent. It builds the **three sockets** they will plug into, so that Round 2 adds code and changes none.
+
+| Socket | Day 1 (exists now) | Round 2 (plugs in) |
+|---|---|---|
+| Tool registry + contracts | 4 read-only tools used by the Intent Gate route | the agent sees the same registry through the LLM Gateway's tool-calling |
+| LLM Gateway | aliases, adapters, budgets, failover | same interface; adds tool-call passthrough and per-agent budgets |
+| State + approvals | `chat.*` tables, Admin Guardrail Config | `agent.*` tables, approval queue, executor |
+
+### E.1 Read-only tool contracts (RBAC)
+
+**Rules for every tool** (enforced in code, listed in the Admin Guardrail Config):
+
+1. **Deny by default:** only tools in the registry exist for the model.
+2. **Identity comes from the session, never from the model.** The model may pass `order_id`; the tool adds the caller's `user_id` from the JWT and returns `NOT_FOUND` for anyone else's order.
+3. **Read-only by construction:** tools connect with a database role that has `SELECT` on masked views only.
+4. **Typed and minimal:** JSON Schema in and out, unknown fields rejected; outputs carry only the fields an answer needs (no name, phone or address), so no PII reaches the LLM.
+5. **Bounded:** [1 s] timeout, ≤ [3] tool calls per turn, ≤ [10] per user per minute.
+6. **Audited:** caller, tool, hash of the arguments, result code, latency, `trace_id`.
+
+| Tool | Class | Input (from the model) | Output (minimal) | Source |
+|---|---|---|---|---|
+| `search_policy` | read | `query`, `lang` | top chunks + `doc_id`, `version`, title | RAG Service |
+| `get_order_status` | read | `order_id` | status, shipped_at, carrier, eta, item_count | Order API (masked view) |
+| `get_refund_status` | read | `order_id` | refund state, amount, expected date | Order API (masked view) |
+| `get_product_info` | read | `product_id` | name, category, price, in_stock | catalog view |
+| `create_refund_request` *(Round 2)* | **write** | `order_id`, `reason`, `items[]` | `request_id`, state = `awaiting_approval` | Support Desk, **after a human approves** (E.3) |
+
+Example contract, as it sits in the tool registry:
+
+```yaml
+name: get_refund_status
+class: read                      # read | suggest | write | forbidden
+description: "Refund state for one of the caller's own orders."
+input:
+  order_id: {type: string, pattern: "^[0-9]{6,12}$"}
+output:
+  state: {enum: [none, requested, approved, paid, rejected]}
+  amount_sar: {type: number}
+  expected_date: {type: string, format: date, nullable: true}
+scope: {user_id: from_session}   # never an argument
+allowed_roles: [customer, support_agent, ai_service]
+limits: {timeout_ms: 1000, calls_per_min_per_user: 10}
+errors: [NOT_FOUND, TIMEOUT, RATE_LIMITED]
+```
+
+**Role matrix (RBAC)**
+
+| Role | Policy Q&A | Own orders | Any order | Publish policy docs | Approve refund requests | Edit Guardrail Config | Read audit log |
+|---|---|---|---|---|---|---|---|
+| Customer | ✓ | ✓ | — | — | — | — | — |
+| Support Agent | ✓ | — | ✓ with a ticket id | — | ✓ up to [500 SAR] | — | — |
+| Support Lead | ✓ | — | ✓ | — | ✓ any amount | — | ✓ |
+| Content Admin | ✓ | — | — | ✓ (second admin approves) | — | — | — |
+| Compliance / AI Admin | ✓ | — | — | — | — | ✓ (change logged, second approver) | ✓ |
+| AI service account | — | via tools, scoped to the session user | — | — | — | — | — |
+
+### E.2 LLM Gateway abstraction
+
+Business code never imports a vendor SDK. It calls one interface ([ADR-0007](../adr/0007-llm-gateway-model-aliases.md)):
+
+```python
+class LLMGateway(Protocol):
+    def generate(self, alias: str,            # "answer-large" | "guard-small" | "judge"
+                 messages: list[Message],
+                 *, max_tokens: int, temperature: float = 0.0,
+                 tools: list[ToolSpec] | None = None,   # Round 2: tool-calling passthrough
+                 json_schema: dict | None = None,       # structured output (guard, rewrite, judge)
+                 use_case: str, trace_id: str) -> Iterator[Chunk]: ...
+    def health(self, alias: str) -> Health: ...
+```
+
+| Concern | Where it lives | Day 1 | Round 2 |
+|---|---|---|---|
+| Alias → model + version | gateway config | `answer-large → gpt-oss-120b`, `guard-small → gpt-oss-20b` | `agent-planner` alias added |
+| Providers | one adapter per provider | Groq KSA | + Qwen on vLLM, same contract test |
+| Data-class routing | before the adapter | PII masked; restricted data → in-country only ([ADR-0002](../adr/0002-llm-hosting-for-campaigns.md)) | same |
+| Budgets | per `use_case` | daily token budget, alarm at [80%] | + per-agent-run budget ([20k] tokens) |
+| Resilience | gateway | timeout, 1 retry, health probe, alias switch | same |
+| Telemetry | gateway → Langfuse | tokens, cost, latency, `trace_id` on every call | + tool calls per step |
+
+**Contract test:** every adapter must pass the same suite (streaming, JSON-schema output, tool-call format, error codes, timeout) before it can be selected. Swapping a provider is then a config change, not a code change.
+
+### E.3 State and human-in-the-loop (HITL) approval hooks
+
+**Action classes.** Every action an agent can take is in exactly one class, and the class, not the model, decides what happens:
+
+| Class | Examples | Rule |
+|---|---|---|
+| `read` | policy search, order status | runs automatically within E.1 limits |
+| `suggest` | "this looks like a damaged-item refund", a campaign draft | shown to a human with the reason; never executed |
+| `write` | create refund request, send a campaign | **paused for approval**; then executed by plain code, not by the LLM |
+| `forbidden` | issue a payment, delete data, edit the Guardrail Config | not in the registry, so it cannot be called |
+
+**Agent state** (new `agent` schema, same PostgreSQL):
+
+```sql
+agent.runs      (run_id, conversation_id, agent, state, step_no, plan_json, tokens_used, token_budget, created_at)
+agent.steps     (run_id, step_no, tool, args_hash, result_code, latency_ms, trace_id)      -- checkpoint after every step
+agent.approvals (approval_id, run_id, action_class, payload_json, idempotency_key,
+                 requested_by, approver_role, state, decided_by, decided_at, expires_at)
+```
+
+**Run lifecycle:** `planned → running → awaiting_approval → approved → executed` (or `rejected`, `expired` after [24 h], `failed`, `cancelled`).
+
+- **Checkpoint after every step**, so a run resumes after a crash instead of starting again (the durable-execution idea from session 6; Temporal is an option if runs get long).
+- **The approver sees the exact payload** (order, items, amount) and the agent's reason. Approving executes that payload, nothing else.
+- **Idempotency key** on every write, so a retry can never create two refund requests.
+- **Four-eyes:** a requester cannot approve their own request; amounts above [500 SAR] need a Support Lead.
+- **Kill switch:** one flag in the Admin Guardrail Config sets every agent to `suggest`-only immediately.
+- **Limits:** ≤ [5] steps and ≤ [20k] tokens per run; reaching a limit ends the run with a handoff.
+- **Evaluated like the rest:** agent runs get golden cases of their own (right tool, right arguments, stops for approval) under the same release gate (D.3).
+
+**Why this is enough for Round 2:** the Refund Request Agent needs one new `write` tool and an approval queue screen in the Support Desk. The RAG Service, the stores and the safeguards do not change.
