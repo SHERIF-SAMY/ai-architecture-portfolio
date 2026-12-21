@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policy &amp; Refund Assistant · PoC Console</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div>
+      <div class="title">Policy &amp; Refund Assistant</div>
+      <div class="subtitle">Capstone PoC · vertical slice of UC2 · Path A ingestion + Path B guarded RAG</div>
+    </div>
+  </div>
+  <div class="health" id="health"></div>
+</header>
+
+<main class="layout">
+  <section class="chat card">
+    <div class="card-head">
+      <div>
+        <h2>Customer chat</h2>
+        <p class="muted small">What the customer sees. Select a reply to inspect it.</p>
+      </div>
+      <div class="chat-tools">
+        <label class="field-inline">Signed in as
+          <select id="user">
+            <option value="u-1001">u-1001 (order 100045)</option>
+            <option value="u-1002">u-1002 (order 100046)</option>
+          </select>
+        </label>
+        <button class="btn ghost" id="newConv">New conversation</button>
+      </div>
+    </div>
+    <div class="messages" id="messages">
+      <div class="empty" id="emptyState">
+        <p class="empty-title">Ask about returns, refunds, warranty, shipping or an order.</p>
+        <p class="muted small">Or start from one of the scenarios below. Each one exercises a different part of the design.</p>
+      </div>
+    </div>
+    <div class="scenarios" id="scenarios"></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea id="input" rows="1" dir="auto" placeholder="Type a message (English or Arabic)"></textarea>
+      <button class="btn primary" id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <section class="inspector card">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="trace" role="tab">Turn trace</button>
+      <button class="tab" data-tab="controls" role="tab">Controls</button>
+      <button class="tab" data-tab="evals" role="tab">Evaluation</button>
+      <button class="tab" data-tab="arch" role="tab">Architecture</button>
+    </nav>
+
+    <div class="panel active" id="panel-trace">
+      <div class="placeholder" id="tracePlaceholder">
+        <p>Send a message to see how the request moved through the pipeline: route, per-hop latency against the
+          Section C budget, model calls, tokens, cost, safeguards and sources.</p>
+      </div>
+      <div id="traceBody" hidden>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid2">
+          <div class="block">
+            <h3>Pipeline path</h3>
+            <ol class="steps" id="steps"></ol>
+          </div>
+          <div class="block">
+            <h3>Safeguards and context</h3>
+            <dl class="facts" id="facts"></dl>
+          </div>
+        </div>
+        <div class="block">
+          <div class="block-head">
+            <h3>Hop latency vs budget</h3>
+            <div class="legend"><span class="lg measured"></span>measured <span class="lg budget"></span>P95 budget</div>
+          </div>
+          <div class="hops" id="hops"></div>
+        </div>
+        <div class="grid2">
+          <div class="block">
+            <h3>Model calls through the LLM Gateway</h3>
+            <table class="tbl" id="calls"></table>
+          </div>
+          <div class="block">
+            <h3>Retrieval (top-N after rerank)</h3>
+            <table class="tbl" id="retrieval"></table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-controls">
+      <div class="grid2">
+        <div class="block">
+          <h3>Safeguard and pipeline switches</h3>
+          <p class="muted small">Turn one off, then run the evaluation: the release gate should block the change.</p>
+          <div id="toggles" class="switches"></div>
+        </div>
+        <div class="block">
+          <h3>Outage simulation</h3>
+          <p class="muted small">Section C.4 fallbacks. Policy answers degrade; order status keeps working.</p>
+          <div id="outages" class="switches"></div>
+        </div>
+      </div>
+      <div class="block">
+        <div class="block-head">
+          <h3>Knowledge base (Path A)</h3>
+          <button class="btn ghost" id="ingestBtn">Run ingestion sync</button>
+        </div>
+        <p class="muted small" id="kbMeta"></p>
+        <table class="tbl" id="docs"></table>
+        <div id="ingestReport" class="ingest-report" hidden></div>
+      </div>
+      <div class="grid2">
+        <div class="block">
+          <h3>Tool registry (Section E.1)</h3>
+          <table class="tbl" id="tools"></table>
+        </div>
+        <div class="block">
+          <h3>Model aliases (Section E.2)</h3>
+          <table class="tbl" id="aliases"></table>
+        </div>
+      </div>
+      <div class="row-end"><button class="btn ghost" id="resetAll">Reset all switches and outages</button></div>
+    </div>
+
+    <div class="panel" id="panel-evals">
+      <div class="block">
+        <div class="block-head">
+          <div>
+            <h3>Offline evaluation and release gate (Section D.3)</h3>
+            <p class="muted small">Runs the golden set through the live pipeline with the current switches, scores each stage, and compares with the gates and the accepted baseline.</p>
+          </div>
+          <div class="eval-actions">
+            <label class="check"><input type="checkbox" id="llmJudge" checked> LLM judge (different model family)</label>
+            <button class="btn primary" id="runEvals">Run golden set</button>
+          </div>
+        </div>
+        <div id="evalStatus" class="muted small"></div>
+      </div>
+      <div id="evalBody" hidden>
+        <div class="verdict" id="verdict"></div>
+        <div class="grid2">
+          <div class="block">
+            <h3>Metrics vs gates</h3>
+            <table class="tbl" id="metrics"></table>
+          </div>
+          <div class="block">
+            <h3>Cases</h3>
+            <table class="tbl" id="cases"></table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-arch">
+      <div class="seg" id="diagramSeg">
+        <button class="active" data-img="c3-dual-path.png">C3 Dual-path</button>
+        <button data-img="c2-deployment.png">C2 Deployment</button>
+        <button data-img="c1-context.png">C1 Context</button>
+        <button data-img="d-eval-loop.png">Evaluation loop</button>
+      </div>
+      <div class="diagram"><img id="diagram" src="/diagrams/c3-dual-path.png" alt="Architecture diagram"></div>
+      <p class="muted small">The console's step labels (B1 to B10) and component names match these diagrams.</p>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

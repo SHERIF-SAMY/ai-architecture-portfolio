@@ -139,7 +139,8 @@ class Assistant:
                 pass
         result.update({"trace_id": tr.id, "hops": tr.hops, "llm_calls": tr.llm_calls, "first_token_ms": tr.first_token_ms,
                        "total_ms": tr.total_ms, "cost_usd": tr.cost, "guard": verdict, "pii_masked": pii,
-                       "standalone_queries": rw.get("standalone_queries"), "mode": self.gw.mode})
+                       "standalone_queries": rw.get("standalone_queries"), "mode": self.gw.mode,
+                       "events": tr.events})
         tr.save({"route": route, "answer": result["answer"], "handoff": result["handoff"], "sources": result["sources"],
                  "first_token_ms": tr.first_token_ms, "total_ms": tr.total_ms, "cost_usd": tr.cost})
         return result

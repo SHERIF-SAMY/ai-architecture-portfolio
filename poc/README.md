@@ -5,7 +5,19 @@ It uses only the Python standard library, and it **runs fully offline with no AP
 
 Component names match the C3 diagram ([`../diagrams/c3-dual-path.png`](../diagrams/c3-dual-path.png)).
 
-## Run it (Python 3.10+)
+## Web console (recommended for the demo)
+
+```bash
+cd poc
+python -m refund_assistant.server        # opens http://127.0.0.1:8000
+```
+
+Customer chat on the left. On the right, for the reply you select: the route, every hop's latency against the Section C.3 budget, each model call through the LLM Gateway with tokens and cost, the safeguard verdicts, PII masking and the retrieved chunks. The **Controls** tab flips safeguards and simulates outages (Section C.4), and re-runs the Path A sync. The **Evaluation** tab runs the golden set and shows the release gate. The **Architecture** tab shows the C1, C2, C3 and evaluation-loop diagrams. Standard library only; it binds to 127.0.0.1.
+
+![Turn trace](console-trace.png)
+![Release gate blocking a change](console-release-gate.png)
+
+## Command line (Python 3.10+)
 
 ```bash
 cd poc
@@ -14,7 +26,7 @@ python -m refund_assistant.cli demo          # Path B: 7 scripted turns with per
 python -m evals.run_evals                    # 10 golden cases → per-stage metrics → release gate
 python -m evals.run_evals --set INPUT_GUARD=off   # a bad change: the gate must say RELEASE BLOCKED
 python -m refund_assistant.cli chat          # interactive multi-turn chat (user u-1001)
-pip install pytest && python -m pytest -q    # 12 tests
+pip install pytest && python -m pytest -q    # 13 tests
 ```
 
 Outages (Section C.4):
