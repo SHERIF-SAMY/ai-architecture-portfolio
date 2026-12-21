@@ -64,10 +64,10 @@ def run_evals(llm_judge: bool) -> dict:
     from evals import run_evals as ev                       # noqa: PLC0415 (lazy: only when asked)
     report = ev.run(use_llm_judge=llm_judge)
     bpath = ev.HERE / f"baseline-{report['mode'].split('+')[0]}.json"
-    baseline = json.loads(bpath.read_text()) if bpath.exists() else None
+    baseline = json.loads(bpath.read_text(encoding="utf-8")) if bpath.exists() else None
     fails = ev.gate(report, baseline)
-    gates = json.loads((ev.HERE / "gates.json").read_text())
-    (ev.HERE / "last_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    gates = json.loads((ev.HERE / "gates.json").read_text(encoding="utf-8"))
+    (ev.HERE / "last_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return {**report, "gates": {k: v for k, v in gates.items() if isinstance(v, dict)}, "max_drop": gates["max_drop"],
             "baseline": baseline["metrics"] if baseline else None, "fails": fails, "allowed": not fails,
             "overrides": {k: config.get(k) for k in TOGGLES}}

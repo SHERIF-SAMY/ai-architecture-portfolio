@@ -89,6 +89,8 @@ async function send(text) {
   const typing = el("div", { class: "typing", text: "Assistant is working through the pipeline" });
   $("#messages").append(typing); scroll();
   $("#send").disabled = true;
+  showTab("trace");
+  renderFlow(null, true);
   try {
     const r = await api("/api/chat", { message: text, user_id: $("#user").value, conversation_id: state.conversationId });
     state.conversationId = r.conversation_id;
@@ -99,6 +101,7 @@ async function send(text) {
     select(state.turns.length - 1);
   } catch (e) {
     typing.textContent = "Request failed: " + e.message;
+    renderFlow(state.selected !== null ? state.turns[state.selected] : null, false);
   } finally {
     $("#send").disabled = false;
     $("#input").focus();
@@ -152,6 +155,7 @@ function stepsFor(r) {
 function renderTrace(r) {
   $("#tracePlaceholder").hidden = true;
   $("#traceBody").hidden = false;
+  renderFlow(r, false);
   const tokens = r.llm_calls.reduce((a, c) => a + c.tokens_in + c.tokens_out, 0);
   const ttftOk = r.first_token_ms !== null && r.first_token_ms <= TTFT_BUDGET;
   const kpi = (k, v, s, cls) => el("div", { class: "kpi" }, el("div", { class: "k", text: k }), el("div", { class: "v " + (cls || ""), text: v }), el("div", { class: "s", text: s }));
@@ -198,6 +202,102 @@ function renderTrace(r) {
   table($("#retrieval"), [["Chunk"], ["Vector", "r"], ["Rerank", "r"], ["Cited"]],
     (ev.retrieved || []).map((h) => [el("span", { class: "mono", text: h.id }), td(h.score.toFixed(3), "r"), td((+h.rerank).toFixed(3), "r"),
       src.has(h.id.split("#")[0]) ? tag("source", "ok") : ""]), "No retrieval on this route");
+}
+
+
+/* ---------- pipeline flow diagram ---------- */
+const NW = 114, NH = 46;
+const col = (i) => 12 + i * 132;
+const NODES = {
+  B1: [col(0), 112, "Chat API"], B2: [col(1), 112, "History + PII mask"],
+  B3: [col(2), 62, "Input Safeguard"], B5: [col(2), 162, "Query Rewriting"],
+  B4: [col(3), 112, "Intent Gate"],
+  Tool: [col(4), 26, "Order tool (read)"],
+  B6: [col(4), 112, "Embed query"], B7: [col(5), 112, "Search + rerank"], B8: [col(6), 112, "LLM answer"],
+  B9: [col(7), 112, "Output Safeguard"],
+  Fixed: [col(6), 212, "Template reply"],
+  B10: [col(8), 112, "Respond"],
+};
+const EDGES = [["B1", "B2"], ["B2", "B3"], ["B2", "B5"], ["B3", "B4"], ["B5", "B4"], ["B4", "Tool"], ["B4", "B6"], ["B6", "B7"],
+  ["B7", "B8"], ["B8", "B9"], ["B9", "B10"], ["Tool", "B10"], ["B4", "Fixed"], ["B7", "Fixed"], ["B8", "Fixed"], ["Fixed", "B10"]];
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}, ...kids) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) n.setAttribute(k, v);
+  kids.flat().forEach((k) => k && n.append(k));
+  return n;
+}
+function flowState(r) {
+  const st = {}, notes = {}, path = new Set();
+  Object.keys(NODES).forEach((k) => (st[k] = "skipped"));
+  if (!r) return { st, notes, path };
+  stepsFor(r).forEach(([id, , s, note]) => { st[id] = s; notes[id] = note; });
+  const fb = (r.events || {}).fallback || "";
+  const on = (...ids) => ids.forEach((id) => { if (st[id] === "skipped") st[id] = "ran"; });
+  const walk = (...ids) => { for (let i = 0; i < ids.length - 1; i++) path.add(ids[i] + ">" + ids[i + 1]); };
+  walk("B1", "B2"); walk("B2", "B3", "B4"); walk("B2", "B5", "B4");
+  if (r.route === "order_status") { walk("B4", "Tool", "B10"); if (st.Tool === "skipped") st.Tool = "stop"; }
+  else if (r.route === "policy") {
+    if (fb === "vector_db_down") { walk("B4", "B6", "B7", "Fixed", "B10"); st.Fixed = "stop"; }
+    else if (fb.startsWith("llm_down")) { walk("B4", "B6", "B7", "B8", "Fixed", "B10"); st.Fixed = "stop"; }
+    else if (st.B8 === "skipped") { walk("B4", "B6", "B7", "Fixed", "B10"); st.Fixed = "stop"; notes.Fixed = "nothing above threshold"; }
+    else walk("B4", "B6", "B7", "B8", "B9", "B10");
+  } else { walk("B4", "Fixed", "B10"); st.Fixed = "stop"; notes.Fixed = ROUTE_LABEL[r.route] || r.route; }
+  st.B10 = "ran";
+  return { st, notes, path };
+}
+function renderFlow(r, busy) {
+  const { st, notes, path } = flowState(r);
+  const W = col(8) + NW + 12, H = 284;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Request path through the pipeline" });
+  root.append(svg("defs", {},
+    svg("marker", { id: "arr", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" },
+      svg("path", { d: "M0,0 L10,5 L0,10 z", fill: "#c3cad6" })),
+    svg("marker", { id: "arrOn", viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" },
+      svg("path", { d: "M0,0 L10,5 L0,10 z", fill: "#1d4ed8" }))));
+  const lane = (x, y, t) => root.append(svg("text", { class: "lane", x, y }, document.createTextNode(t)));
+  lane(NODES.Tool[0], NODES.Tool[1] - 10, "Tool path (E.1)");
+  lane(NODES.B6[0], NODES.B6[1] - 10, "RAG path (Path B)");
+  lane(NODES.Fixed[0], NODES.Fixed[1] + NH + 16, "Short-circuit and fallbacks");
+  const [px, py] = NODES.B3;
+  root.append(svg("rect", { class: "par", x: px - 8, y: py - 8, width: NW + 16, height: NODES.B5[1] - py + NH + 16, rx: 10 }));
+  root.append(svg("text", { class: "lane", x: px + NW / 2, y: py - 14, "text-anchor": "middle" }, document.createTextNode("in parallel")));
+  const g = svg("g");
+  [...EDGES].sort((e1, e2) => path.has(e1.join(">")) - path.has(e2.join(">"))).forEach(([a, b]) => {   // taken path drawn on top
+    const [ax, ay] = NODES[a], [bx, by] = NODES[b];
+    const x1 = ax + NW, y1 = ay + NH / 2, x2 = bx - 2, y2 = by + NH / 2, mx = (x1 + x2) / 2;
+    const on = path.has(a + ">" + b);
+    const bad = on && (st[b] === "fail" || (b === "Fixed" && st[a] === "fail"));
+    g.append(svg("path", { class: "edge" + (on ? " on" : "") + (bad ? " bad" : ""), d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`,
+      "marker-end": on ? "url(#arrOn)" : "url(#arr)" }));
+  });
+  root.append(g);
+  const nodes = svg("g");
+  Object.entries(NODES).forEach(([id, [x, y, label]]) => {
+    const n = svg("g", { class: "node " + (busy ? "" : st[id]) },
+      svg("title", {}, document.createTextNode(`${id === "Fixed" || id === "Tool" ? "" : id + " "}${label}${notes[id] ? ": " + notes[id] : ""}`)),
+      svg("rect", { x, y, width: NW, height: NH, rx: 8 }),
+      svg("text", { class: "nid", x: x + 10, y: y + 17 }, document.createTextNode(id === "Fixed" ? "FALLBACK" : id === "Tool" ? "E.1" : id)),
+      svg("text", { class: "nlabel", x: x + 10, y: y + 34 }, document.createTextNode(label)));
+    nodes.append(n);
+  });
+  root.append(nodes);
+  const f = $("#flow");
+  f.classList.toggle("busy", !!busy);
+  f.replaceChildren(root);
+  $("#flowCaption").textContent = busy ? "Working through the pipeline..." : r
+    ? `Route: ${ROUTE_LABEL[r.route] || r.route}. ${flowSentence(r)}`
+    : "Every message enters at B1. The highlighted path shows where the selected reply went.";
+}
+function flowSentence(r) {
+  const fb = (r.events || {}).fallback || "";
+  if (r.route === "blocked") return "The input safeguard stopped it before retrieval or any answer model.";
+  if (r.route === "guard_down") return "The guard model was unreachable, so the pipeline failed closed and handed off.";
+  if (r.route === "small_talk" || r.route === "off_topic") return "The intent gate answered with a template, so no retrieval and no answer model.";
+  if (r.route === "order_status") return "The intent gate sent it to the read-only order tool; the user id comes from the session, not the text.";
+  if (fb === "vector_db_down") return "The vector DB was down, so a fixed reply and a handoff were used.";
+  if (fb.startsWith("llm_down")) return "The answer model was down, so a fixed reply and a handoff were used.";
+  return "Retrieved policy chunks were reranked, the answer model wrote a grounded reply, and the output safeguard checked it.";
 }
 
 /* ---------- controls ---------- */
@@ -297,6 +397,7 @@ $("#newConv").addEventListener("click", () => {
   $("#messages").replaceChildren(el("div", { class: "empty", id: "emptyState" },
     el("p", { class: "empty-title", text: "New conversation started." }), el("p", { class: "muted small", text: "History and slots start empty." })));
   $("#traceBody").hidden = true; $("#tracePlaceholder").hidden = false;
+  renderFlow(null, false);
 });
 $("#user").addEventListener("change", () => $("#newConv").click());
 $("#runEvals").addEventListener("click", runEvals);
@@ -316,4 +417,5 @@ $("#scenarios").append(...SCENARIOS.map(([label, q]) => {
   c.addEventListener("click", () => send(q));
   return c;
 }));
+renderFlow(null, false);
 api("/api/status").then(renderStatus).catch((e) => { $("#health").textContent = "Server not reachable: " + e.message; });

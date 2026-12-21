@@ -42,7 +42,7 @@ python -m refund_assistant.cli outage vector-db off ; python -m refund_assistant
 1. Create a free key at console.groq.com.
 2. `cp .env.example .env` and set `GROQ_API_KEY=...` (`.env` is git-ignored; never commit it).
 3. `python -m refund_assistant.cli providers` → one live call per alias.
-4. Run `demo` and `evals.run_evals` again. The LLM judge then runs on `llama-3.3-70b-versatile`, a different model family from the GPT-OSS generator (Section D.3). Save a Groq baseline with `--save-baseline`.
+4. Run `demo` and `evals.run_evals` again. The LLM judge then runs on `qwen/qwen3.8-27b`, a different model family from the GPT-OSS generator (Section D.3). Save a Groq baseline with `--save-baseline`.
 
 ## What maps to what
 

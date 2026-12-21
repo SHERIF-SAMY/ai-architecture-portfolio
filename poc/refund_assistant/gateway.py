@@ -54,12 +54,23 @@ class GroqAdapter:
             extras["response_format"] = {"type": "json_object"}     # JSON calls are not streamed
         else:
             extras.update(stream=True, stream_options={"include_usage": True})
-        try:
-            return self._post(model, {**body, **extras}, messages)
-        except urllib.error.HTTPError as e:
-            if e.code == 400 and extras:          # an optional parameter was refused: retry with the plain request
-                return self._post(model, body, messages)
-            raise LLMDown(f"groq HTTP {e.code}: {e.read().decode()[:200]}") from e
+        req_body = {**body, **extras}
+        for attempt in range(3):
+            try:
+                return self._post(model, req_body, messages)
+            except urllib.error.HTTPError as e:
+                if e.code == 400 and req_body is not body:   # an optional parameter was refused: retry plain
+                    req_body = body
+                    continue
+                if e.code == 429 and attempt < 2:            # provider rate limit: honour Retry-After, then retry
+                    try:
+                        wait = float(e.headers.get("retry-after") or 2)
+                    except ValueError:
+                        wait = 2.0
+                    time.sleep(min(max(wait, 0.5), config.get("RATE_LIMIT_MAX_WAIT_S")))
+                    continue
+                raise LLMDown(f"groq HTTP {e.code}: {e.read().decode()[:200]}") from e
+        raise LLMDown("groq: retries exhausted")
 
     def _post(self, model: str, body: dict, messages: list) -> Result:
         req = urllib.request.Request(self.URL, data=json.dumps(body).encode(), method="POST",

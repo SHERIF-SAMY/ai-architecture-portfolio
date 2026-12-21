@@ -42,8 +42,10 @@ DEFAULTS = {
     "LLM_MODE": "auto",              # auto = Groq if GROQ_API_KEY is set, else offline
     "ALIAS_ANSWER_LARGE": "openai/gpt-oss-120b",
     "ALIAS_GUARD_SMALL": "openai/gpt-oss-20b",
-    "ALIAS_JUDGE": "llama-3.3-70b-versatile",   # different family from the generator (D.3)
+    "ALIAS_JUDGE": "qwen/qwen3.8-27b",   # different family from the GPT-OSS generator (D.3); llama-3.3-70b is no longer served on Groq
     "LLM_TIMEOUT_S": 20,
+    "RATE_LIMIT_MAX_WAIT_S": 15,    # longest single wait on a 429 before retrying
+    "EVAL_TURN_GAP_S": 13,          # eval pacing on Groq free tier (10 req/min on gpt-oss-20b, 2 guard-small calls per turn)
     # prices per 1M tokens, Groq Dec 2026 (C.5)
     "PRICE_120B_IN": 0.33, "PRICE_120B_OUT": 0.71,
     "PRICE_20B_IN": 0.17, "PRICE_20B_OUT": 0.36,

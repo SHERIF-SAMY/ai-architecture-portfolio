@@ -7,6 +7,7 @@ Exit code 0 = release allowed, 1 = blocked (so CI can use it).
 """
 import argparse
 import json
+import time
 import math
 import sys
 import tempfile
@@ -58,6 +59,8 @@ def run(use_llm_judge: bool) -> dict:
     for case in cases:
         cid, r = None, None
         for t in case["turns"]:
+            if bot.gw.mode.startswith("groq") and turns:
+                time.sleep(config.get("EVAL_TURN_GAP_S"))   # stay under the free-tier requests-per-minute limit
             r = bot.ask(t, {"user_id": case["user"], "role": "customer"}, cid)
             cid = r["conversation_id"]
             totals.append(r["total_ms"])
@@ -103,7 +106,7 @@ def run(use_llm_judge: bool) -> dict:
 
 
 def gate(report: dict, baseline: dict | None) -> list[str]:
-    gates = json.loads((HERE / "gates.json").read_text())
+    gates = json.loads((HERE / "gates.json").read_text(encoding="utf-8"))
     fails = []
     for k, v in report["metrics"].items():
         g = gates.get(k, {})
@@ -139,14 +142,14 @@ def main(argv=None) -> int:
         extra += " PII LEAK" if row.get("pii_leak") else ""
         print(f"  {row['id']} {row['category']:<18} route={row['route']:<13} {checks}{extra}")
     print("\nMetric                 value      gate")
-    gates = json.loads((HERE / "gates.json").read_text())
+    gates = json.loads((HERE / "gates.json").read_text(encoding="utf-8"))
     for k, v in report["metrics"].items():
         g = gates.get(k, {})
         print(f"  {k:<20} {v:>9}   {'≥ ' + str(g['min']) if 'min' in g else '≤ ' + str(g['max'])}")
     bpath = HERE / f"baseline-{report['mode'].split('+')[0]}.json"     # one baseline per mode (offline / groq)
-    baseline = json.loads(bpath.read_text()) if bpath.exists() else None
+    baseline = json.loads(bpath.read_text(encoding="utf-8")) if bpath.exists() else None
     fails = gate(report, baseline)
-    (HERE / "last_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    (HERE / "last_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     if fails:
         print("\nRELEASE BLOCKED ✗")
         for f in fails:
@@ -154,7 +157,7 @@ def main(argv=None) -> int:
         return 1
     print("\nRELEASE ALLOWED ✓" + (" (compared with baseline)" if baseline else " (no baseline yet)"))
     if args.save_baseline:
-        bpath.write_text(json.dumps({"metrics": report["metrics"], "mode": report["mode"]}, indent=2))
+        bpath.write_text(json.dumps({"metrics": report["metrics"], "mode": report["mode"]}, indent=2), encoding="utf-8")
         print("  saved as the new baseline")
     return 0
 

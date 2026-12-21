@@ -61,6 +61,19 @@
         <p>Send a message to see how the request moved through the pipeline: route, per-hop latency against the
           Section C budget, model calls, tokens, cost, safeguards and sources.</p>
       </div>
+      <div class="block flow-block" id="flowBlock">
+        <div class="block-head">
+          <div>
+            <h3>Request path through the architecture</h3>
+            <p class="muted small" id="flowCaption">Every message enters at B1. The highlighted path shows where the selected reply went.</p>
+          </div>
+          <div class="legend flow-legend">
+            <span class="lg st-ran"></span>ran <span class="lg st-stop"></span>stopped here
+            <span class="lg st-fail"></span>failed or fallback <span class="lg st-skipped"></span>not used
+          </div>
+        </div>
+        <div class="flow" id="flow"></div>
+      </div>
       <div id="traceBody" hidden>
         <div class="kpis" id="kpis"></div>
         <div class="grid2">
