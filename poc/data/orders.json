@@ -1,0 +1,11 @@
+{
+  "_note": "Fictional data for the PoC. No real customers.",
+  "orders": [
+    {"order_id": "100045", "user_id": "u-1001", "status": "delivered", "delivered_at": "2026-12-14", "carrier": "SMSA",
+     "items": ["Wireless headphones"], "item_count": 1,
+     "refund": {"state": "requested", "amount_sar": 349, "expected_date": "2026-12-24"}},
+    {"order_id": "100046", "user_id": "u-1002", "status": "shipped", "shipped_at": "2026-12-19", "carrier": "Aramex",
+     "items": ["Running shoes", "Socks"], "item_count": 2, "eta": "2026-12-22",
+     "refund": {"state": "none", "amount_sar": 0, "expected_date": null}}
+  ]
+}

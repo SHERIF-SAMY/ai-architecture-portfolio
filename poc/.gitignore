@@ -1,0 +1,5 @@
+.state/
+.env
+evals/last_report.json
+__pycache__/
+.pytest_cache/

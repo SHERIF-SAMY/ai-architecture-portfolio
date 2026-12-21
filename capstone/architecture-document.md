@@ -3,6 +3,7 @@
 > **Course:** AI Architecture Design (MLOps MENA Academy), Eng. Sameh Amin · **Author:** Sherif · **Version:** 0.1 (draft)
 > **Domain:** E-Commerce & Marketing Automation (default). Company sells online in Saudi Arabia, so PDPL and data residency apply.
 > This document unifies Mini Projects 1, 2, 4 and 5. Numbers in `[brackets]` are configuration, tuned by evaluation, not fixed design.
+> A runnable vertical slice of UC2 (Path A + Path B, fallbacks, golden set and release gate) is in [`poc/`](../poc/).
 
 ---
 
