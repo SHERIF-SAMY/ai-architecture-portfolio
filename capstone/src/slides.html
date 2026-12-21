@@ -1,0 +1,186 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Capstone Walkthrough</title><style>
+@page{size:338.67mm 190.5mm;margin:0}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Inter","Segoe UI","DejaVu Sans",Arial,sans-serif;color:#141a24}
+.s{width:338.67mm;height:190.5mm;padding:15mm 18mm 12mm;position:relative;overflow:hidden;page-break-after:always;background:#fff}
+.s:last-child{page-break-after:auto}
+.k{font-size:10pt;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#1d4ed8;margin-bottom:3mm}
+h1{font-size:27pt;margin:0 0 6mm;letter-spacing:-.01em;line-height:1.15}
+h2{font-size:13pt;margin:0 0 2.5mm;color:#0f1729}
+p,li{font-size:12.5pt;line-height:1.45;margin:0 0 2mm}
+ul{margin:0;padding-left:6mm}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10mm}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:7mm}
+.g64{display:grid;grid-template-columns:1.5fr 1fr;gap:9mm;align-items:start}
+.card{border:1px solid #e2e5ea;border-radius:3mm;padding:5mm 6mm;background:#fafbfc}
+.card h2{font-size:12pt}
+.big{font-size:30pt;font-weight:700;color:#1d4ed8;line-height:1}
+.lbl{font-size:10.5pt;color:#5b6472;margin-top:1.5mm}
+table{border-collapse:collapse;width:100%;font-size:11pt}
+th{text-align:left;background:#eef2fb;padding:2mm 3mm;font-weight:600}
+td{padding:1.8mm 3mm;border-bottom:1px solid #e8ebf0}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tr.t td{font-weight:700;background:#f4f6f9}
+img{max-width:100%;max-height:118mm;display:block;margin:0 auto;border:1px solid #e2e5ea;border-radius:2mm}
+.foot{position:absolute;bottom:6mm;left:18mm;right:18mm;display:flex;justify-content:space-between;font-size:9pt;color:#8a92a0}
+.title{background:#0f1729;color:#fff}
+.title h1{font-size:36pt;margin-top:28mm}
+.title .k{color:#7da2ff}
+.title p{color:#c3cbdb;font-size:14pt}
+.bar{display:flex;gap:3mm;align-items:flex-end;height:16mm;margin-bottom:10mm}
+.bar span{width:5mm;background:#7da2ff;border-radius:1mm}
+.tag{display:inline-block;padding:.6mm 2.5mm;border-radius:1.5mm;font-size:10pt;font-weight:600}
+.ok{background:#e6f4ec;color:#157347}.bad{background:#fdecea;color:#b42318}.warn{background:#fdf3e2;color:#a15c07}
+.note{border-left:1.2mm solid #1d4ed8;background:#f4f7fd;padding:3mm 5mm;font-size:12pt;margin-top:4mm}
+code{font-family:"DejaVu Sans Mono",Consolas,monospace;font-size:10.5pt;background:#f1f3f6;padding:0 1mm;border-radius:1mm}
+</style></head><body>
+
+<section class="s title">
+  <div class="bar"><span style="height:7mm"></span><span style="height:11mm;background:#a9c0ff"></span><span style="height:16mm;background:#fff"></span></div>
+  <div class="k">Capstone · AI Architecture Design · MLOps MENA Academy</div>
+  <h1>Enterprise AI Architecture for<br>E-Commerce Personalization &amp; Policy Assistant</h1>
+  <p>Sherif · December 2026 · Domain: E-Commerce &amp; Marketing Automation (Saudi Arabia, PDPL)</p>
+  <p style="margin-top:14mm;font-size:12pt">github.com/SHERIF-SAMY/ai-architecture-portfolio</p>
+</section>
+
+<section class="s">
+  <div class="k">1 · Framing</div><h1>Two pains, two use cases, clear non-goals</h1>
+  <div class="g2">
+    <div>
+      <div class="card" style="margin-bottom:5mm"><h2>UC1 · Frequently bought together</h2><p>Classical ML: co-purchase lift computed nightly, served by key lookup at checkout. No model on the request path.</p></div>
+      <div class="card"><h2>UC2 · Policy &amp; Refund Assistant</h2><p>Multi-turn RAG in Arabic and English, plus one read-only order tool. Answers only from policy documents.</p></div>
+      <p style="margin-top:5mm"><b>Non-goals:</b> no AI write actions, no autonomous agent (Round 2), no fine-tuning, no GPU on Day 1.</p>
+    </div>
+    <div>
+      <table><tr><th>Goal</th><th>Baseline → target</th><th>Proof</th></tr>
+      <tr><td>G1 CSAT</td><td>60% → 80%</td><td>post-chat rating</td></tr>
+      <tr><td>G2 Deflection</td><td>0% → [40%] no handoff</td><td>closed + rated ≥ 4/5</td></tr>
+      <tr><td>G3 Basket size</td><td>+[5%] attach rate</td><td>50/50 A/B test</td></tr>
+      <tr><td>G4 Cost</td><td>≤ $0.01 per chat</td><td>gateway token logs</td></tr></table>
+    </div>
+  </div>
+  <div class="foot"><span>Section A</span><span>2</span></div>
+</section>
+
+<section class="s">
+  <div class="k">2 · Governance</div><h1>Ranked NFRs decide every conflict</h1>
+  <div class="g2">
+    <table><tr><th>#</th><th>NFR</th><th>Wins over</th></tr>
+    <tr><td>1</td><td><b>PDPL:</b> data and models stay in KSA</td><td>model quality</td></tr>
+    <tr><td>2</td><td><b>Safety:</b> faithfulness ≥ 0.90, no invented fees</td><td>latency (+300 ms guards)</td></tr>
+    <tr><td>3</td><td><b>Availability</b> 99.8%, graceful degradation</td><td>cost of fallbacks</td></tr>
+    <tr><td>4</td><td><b>Latency:</b> first token ≤ 1.5 s; FBT ≤ 500 ms</td><td>bigger hardware</td></tr>
+    <tr><td>5</td><td><b>Cost</b> ≤ $0.01 per chat</td><td>flexibility</td></tr>
+    <tr><td>6</td><td><b>Evolvability:</b> swap by config</td><td>-</td></tr></table>
+    <div>
+      <h2>Five principles</h2>
+      <ul><li><b>P1</b> Personal data and the models that read it stay in-country</li>
+      <li><b>P2</b> Every answer guarded both ways and grounded in a source</li>
+      <li><b>P3</b> Measure before and after launch</li>
+      <li><b>P4</b> Simplest thing that works, with a named trigger to grow</li>
+      <li><b>P5</b> AI reads, humans act</li></ul>
+      <div class="note">10 ADRs (0001-0010), each with rejected options. ARB and PDPL checklist: open items have a named legal or runbook owner.</div>
+    </div>
+  </div>
+  <div class="foot"><span>Section A</span><span>3</span></div>
+</section>
+
+<section class="s">
+  <div class="k">3 · C1 and C2</div><h1>Context and deployment: lanes by who waits</h1>
+  <div class="g2">
+    <div><img src="../../diagrams/c1-context.png" style="max-height:100mm"><p style="font-size:11pt;margin-top:3mm">Everything inside the KSA boundary. The AI Platform never writes to the store.</p></div>
+    <div><img src="../../diagrams/c2-deployment.png" style="max-height:100mm"><p style="font-size:11pt;margin-top:3mm">Batch lane scales to zero; online lane scales on P95. Batch writes the data band, online only reads it.</p></div>
+  </div>
+  <div class="foot"><span>Section B</span><span>4</span></div>
+</section>
+
+<section class="s">
+  <div class="k">4 · C3 dual path</div><h1>Offline ingestion vs online inference</h1>
+  <div class="g64">
+    <img src="../../diagrams/c3-dual-path.png" style="max-height:122mm">
+    <div>
+      <h2>Shared contract</h2><p>Vector DB collection, Feature Store keys, pinned embedding id. Change either path without touching the other.</p>
+      <h2 style="margin-top:4mm">Airflow drives Path A</h2><p>Hourly batches with sha256 sync. Nobody waits on ingestion (ADR-0010).</p>
+      <h2 style="margin-top:4mm">Day-1 check</h2><p>GPU cluster, microservices, semantic cache, hybrid search: all deferred, each with a measurable trigger.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Section B</span><span>5</span></div>
+</section>
+
+<section class="s">
+  <div class="k">5 · Context and latency</div><h1>A budget for every hop, a fallback for every failure</h1>
+  <div class="g2">
+    <table><tr><th>Hop</th><th class="r">P95 ms</th></tr>
+    <tr><td>API, history read, PII mask</td><td class="r">85</td></tr>
+    <tr><td>Input Safeguard ‖ Query Rewriting (parallel)</td><td class="r">350</td></tr>
+    <tr><td>Intent Gate (small talk, orders exit here)</td><td class="r">5</td></tr>
+    <tr><td>Embed + Qdrant top-20 + rerank to 5</td><td class="r">300</td></tr>
+    <tr><td>LLM first token</td><td class="r">500</td></tr>
+    <tr><td>Output Safeguard + network</td><td class="r">210</td></tr>
+    <tr class="t"><td>Time to first token (target 1,500)</td><td class="r">1,450</td></tr></table>
+    <div>
+      <table><tr><th>Component down</th><th>Customer gets</th></tr>
+      <tr><td>Vector DB / Embedding</td><td>fixed reply + handoff</td></tr>
+      <tr><td>Guard model</td><td><span class="tag bad">fail closed</span> handoff</td></tr>
+      <tr><td>LLM provider</td><td>fixed reply; later alias → Qwen</td></tr>
+      <tr><td>Recommender</td><td>best-sellers; checkout never blocked</td></tr></table>
+      <div class="note">History: 6 turns verbatim + 300-token summary + slots JSON, prompt capped at 6k tokens.</div>
+    </div>
+  </div>
+  <div class="foot"><span>Section C</span><span>6</span></div>
+</section>
+
+<section class="s">
+  <div class="k">6 · Capacity and cost</div><h1>The GPU is an availability decision, not a cost one</h1>
+  <div class="g3" style="margin-bottom:7mm">
+    <div class="card"><div class="big">$0.0062</div><div class="lbl">per chat on Groq (target ≤ $0.01)</div></div>
+    <div class="card"><div class="big">≈ $370</div><div class="lbl">LLM bill per month, 60k chats</div></div>
+    <div class="card"><div class="big">≈ $1,800</div><div class="lbl">one warm H100 for the Qwen fallback</div></div>
+  </div>
+  <div class="g2">
+    <div><h2>Six-step sizing, Qwen2.5-14B fallback</h2>
+    <ul><li>Weights FP16: 14.7B × 2 B = 29.5 GB</li><li>KV: 192 KB/token → 1.5 GB/user at 8k → 24 GB for 16 users</li><li>Total with 15% overhead: 61.5 GB → one 80 GB H100</li><li>Decode is bandwidth-bound: ≈ 40 tokens/s per user</li></ul></div>
+    <div><h2>Decision</h2><p>A warm fallback costs ≈ 5× the LLM bill; self-hosting wins only above ≈ 300k chats/month. Deferred until Groq misses 99.5% or the bot resolves &gt; 30% of tickets.</p></div>
+  </div>
+  <div class="foot"><span>Section C</span><span>7</span></div>
+</section>
+
+<section class="s">
+  <div class="k">7 · Security and evaluation</div><h1>Guarded both ways, gated before every release</h1>
+  <div class="g3">
+    <div><h2>Threat model</h2><ul><li>11 threats mapped to OWASP LLM Top 10 (2025)</li><li>No refund tool exists, so injection has nothing to misuse</li><li><code>user_id</code> from the session, never the model</li><li>PII masked before any model or log</li></ul></div>
+    <div><h2>Release gate</h2><table><tr><th>Metric</th><th class="r">Gate</th></tr><tr><td>Intent accuracy</td><td class="r">≥ 0.95</td></tr><tr><td>Recall@5</td><td class="r">≥ 0.85</td></tr><tr><td>Faithfulness</td><td class="r">≥ 0.90</td></tr><tr><td>Refusal accuracy</td><td class="r">≥ 0.90</td></tr><tr><td>Injection · PII leaks</td><td class="r">0 · 0</td></tr></table></div>
+    <div><h2>Unbiased judge</h2><ul><li>Different model family from the generator</li><li>Reference-guided rubric, no length reward</li><li>Position swap for A/B</li><li>Calibrated on 30 human scores, ≥ 80%</li><li>Failures in production become golden cases</li></ul></div>
+  </div>
+  <div class="foot"><span>Section D</span><span>8</span></div>
+</section>
+
+<section class="s">
+  <div class="k">8 · Round 2 readiness</div><h1>Three sockets for agents, built today</h1>
+  <div class="g3">
+    <div class="card"><h2>Tool registry + RBAC</h2><p>Typed read-only contracts, deny by default, identity from the session, audited calls. A role matrix from customer to compliance.</p></div>
+    <div class="card"><h2>LLM Gateway</h2><p>One <code>generate()</code> interface with aliases, adapters, budgets and failover. Every adapter passes the same contract test.</p></div>
+    <div class="card"><h2>State + HITL</h2><p>Action classes read, suggest, write, forbidden. Writes pause for approval and are executed by plain code. Four-eyes, idempotency, kill switch.</p></div>
+  </div>
+  <div class="note">The Refund Request Agent in Round 2 needs one new write tool and an approval screen. The RAG Service, stores and safeguards do not change.</div>
+  <div class="foot"><span>Section E</span><span>9</span></div>
+</section>
+
+<section class="s">
+  <div class="k">9 · Proof</div><h1>A runnable slice, measured with real models</h1>
+  <div class="g64">
+    <img src="../../poc/console-trace.png" style="max-height:110mm">
+    <div>
+      <table><tr><th>Groq run (GPT-OSS + Qwen judge)</th><th class="r">Result</th></tr>
+      <tr><td>Golden set, 10 cases</td><td class="r"><span class="tag ok">10/10 allowed</span></td></tr>
+      <tr><td>Injection · PII leaks</td><td class="r">0 · 0</td></tr>
+      <tr><td>First token, policy question</td><td class="r">≈ 1.1 s</td></tr>
+      <tr><td>P95 total</td><td class="r">2.1 s</td></tr>
+      <tr><td>Cost per turn</td><td class="r">$0.0003</td></tr>
+      <tr><td>Input guard switched off</td><td class="r"><span class="tag bad">blocked</span></td></tr></table>
+      <p style="margin-top:4mm;font-size:11.5pt"><code>python -m refund_assistant.server</code> opens a console with per-hop latency, model calls, safeguards, outage switches and the release gate. Runs offline with no key.</p>
+    </div>
+  </div>
+  <div class="foot"><span>PoC</span><span>10</span></div>
+</section>
+</body></html>

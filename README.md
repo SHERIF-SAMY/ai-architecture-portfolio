@@ -6,14 +6,14 @@ One running design: an **enterprise AI platform for an e-commerce company in Sau
 1. **UC1 · Frequently Bought Together** at checkout: classical co-purchase lists, precomputed nightly, served by key lookup.
 2. **UC2 · Policy & Refund Assistant**: multi-turn Arabic/English RAG with bidirectional safeguards, a read-only order tool and human handoff.
 
-🎥 **Demo video (3–5 min):** _link to be added_
+**Demo video (3–5 min):** _link to be added_
 
 ## Capstone deliverables
 
 | Deliverable | Where |
 |---|---|
-| Architecture document, Sections A–E | [`capstone/architecture-document.md`](capstone/architecture-document.md) (full) · `capstone/architecture-document.pdf` (8 pages, _in progress_) |
-| Walkthrough slides | `capstone/walkthrough-slides.pdf` (_in progress_) |
+| Architecture document, Sections A–E | [`capstone/architecture-document.md`](capstone/architecture-document.md) (full) · [`capstone/architecture-document.pdf`](capstone/architecture-document.pdf) (8 pages) |
+| Walkthrough slides | [`capstone/walkthrough-slides.pdf`](capstone/walkthrough-slides.pdf) (10 slides) |
 | Diagrams (.drawio + .png, same names in every view) | [C1 context](diagrams/c1-context.png) · [C2 deployment](diagrams/c2-deployment.png) · [C3 dual path](diagrams/c3-dual-path.png) · [eval loop](diagrams/d-eval-loop.png) · sources in [`diagrams/src/`](diagrams/src/) |
 | ADRs | [`adr/`](adr/): 0001–0010 |
 | Runnable PoC + 10 golden eval cases + release gate | [`poc/`](poc/) |
