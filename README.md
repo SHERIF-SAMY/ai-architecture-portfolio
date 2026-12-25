@@ -6,7 +6,7 @@ One running design: an **enterprise AI platform for an e-commerce company in Sau
 1. **UC1 · Frequently Bought Together** at checkout: classical co-purchase lists, precomputed nightly, served by key lookup.
 2. **UC2 · Policy & Refund Assistant**: multi-turn Arabic/English RAG with bidirectional safeguards, a read-only order tool and human handoff.
 
-**Demo video (3–5 min):** _link to be added_
+**Demo video (5 min):** [watch on Google Drive](https://drive.google.com/file/d/1IfBTiGoSonzxGdHe9l7mNhGd65Gk2lbJ/view?usp=sharing)
 
 ## Capstone deliverables
 
