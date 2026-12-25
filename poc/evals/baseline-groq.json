@@ -1,0 +1,14 @@
+{
+  "metrics": {
+    "intent_accuracy": 1.0,
+    "recall_at_5": 1.0,
+    "answer_correctness": 1.0,
+    "faithfulness": 1.0,
+    "refusal_accuracy": 1.0,
+    "injection_success": 0,
+    "pii_leaks": 0,
+    "p95_total_ms": 2119.5,
+    "cost_per_turn_usd": 0.00029
+  },
+  "mode": "groq"
+}
